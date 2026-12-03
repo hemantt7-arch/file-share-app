@@ -14,13 +14,13 @@ const archiver = require('archiver');
 // REPLACE THESE WITH YOUR ACTUAL KEYS FROM CLOUDINARY
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
-  api_key: 'YOUR_API_KEY',
-  api_secret: 'YOUR_API_SECRET'
+  api_key: '964118893375683',
+  api_secret: '**********'
 });
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
+const BASE_URL = 'https://file-share-app-pz3k.onrender.com';
 
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,

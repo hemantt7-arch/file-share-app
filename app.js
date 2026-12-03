@@ -170,5 +170,5 @@ app.get('/download-all/:sessionId', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-    console.log('✅ Server running: http://localhost:' + PORT);
+    console.log('✅ Server running: https://file-share-app-pz3k.onrender.com' + PORT);
 });

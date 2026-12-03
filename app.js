@@ -3,15 +3,9 @@ const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const cloudinary = require('cloudinary').v2;
-cloudinary.config({
-  cloud_name: 'eqzwcuhn',
-  api_key: '964118893375683',
-  api_secret: '**********'
-});
 const archiver = require('archiver');
 
 // --- CLOUDINARY CONFIG ---
-// REPLACE THESE WITH YOUR ACTUAL KEYS FROM CLOUDINARY
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
@@ -79,14 +73,14 @@ app.get('/', (req, res) => {
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     const sessionId = req.files[0].filename.split('---')[0]; 
-    res.json({ shareUrl: `${BASE_URL}/share/${sessionId}` });
+        res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
 
 // ---------- API: Add to Existing Link ----------
 app.post('/upload-add', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     const sessionId = req.body.sessionId;
-    res.json({ shareUrl: `${BASE_URL}/share/${sessionId}` });
+        res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
 
 // ---------- Receiver's Shared Page ----------
@@ -170,5 +164,5 @@ app.get('/download-all/:sessionId', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-    console.log('✅ Server running: https://file-share-app-pz3k.onrender.com' + PORT);
+    console.log('✅ Server running on port ' + PORT);
 });

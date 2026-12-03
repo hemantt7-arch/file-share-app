@@ -72,8 +72,13 @@ app.get('/', (req, res) => {
 // ---------- API: Create New Link ----------
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
-    const sessionId = req.files[0].filename.split('---')[0]; 
-        res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
+    
+    // Extract session ID properly by finding the part before the first '---'
+    const firstFileId = req.files[0].filename; 
+    const sessionId = firstFileId.substring(0, firstFileId.indexOf('---'));
+    
+    res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
+});
 });
 
 // ---------- API: Add to Existing Link ----------

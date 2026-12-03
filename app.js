@@ -9,7 +9,7 @@ const archiver = require('archiver');
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
-  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q'
+  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' // <--- PUT YOUR REAL SECRET HERE
 });
 
 const app = express();
@@ -73,19 +73,18 @@ app.get('/', (req, res) => {
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
-    // Extract session ID properly by finding the part before the first '---'
-    const firstFileId = req.files[0].filename; 
-    const sessionId = firstFileId.substring(0, firstFileId.indexOf('---'));
+    // The file ID is formatted as: sessionId---uuid---filename
+    const filename = req.files[0].filename;
+    const sessionId = filename.split('---')[0].split('/').pop(); 
     
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
-});
 });
 
 // ---------- API: Add to Existing Link ----------
 app.post('/upload-add', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     const sessionId = req.body.sessionId;
-        res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
+    res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
 
 // ---------- Receiver's Shared Page ----------

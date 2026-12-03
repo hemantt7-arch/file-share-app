@@ -18,13 +18,15 @@ const BASE_URL = 'https://file-share-app-pz3k.onrender.com';
 
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
-  params: {
-    folder: 'file-share-app',
-    resource_type: 'auto',
-    public_id: (req, file) => {
-      const sessionId = req.body.sessionId || 'temp';
-      return `${sessionId}---${uuidv4()}---${Buffer.from(file.originalname, 'latin1').toString('utf8')}`;
-    },
+  params: (req, file) => {
+    // If the browser sends a session ID, use it. Otherwise, create a new UUID.
+    const sessionId = req.body.sessionId || uuidv4();
+    
+    return {
+      folder: 'file-share-app',
+      resource_type: 'auto',
+      public_id: `${sessionId}---${uuidv4()}---${Buffer.from(file.originalname, 'latin1').toString('utf8')}`
+    };
   },
 });
 const upload = multer({ storage: storage });
@@ -73,9 +75,12 @@ app.get('/', (req, res) => {
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
-    // The file ID is formatted as: sessionId---uuid---filename
-    const filename = req.files[0].filename;
-    const sessionId = filename.split('---')[0].split('/').pop(); 
+    // Get the exact sessionId that Cloudinary generated for us
+    const fullId = req.files[0].filename; // Example: 1234-5678---uuid---file.jpg
+    const sessionId = fullId.split('---')[0]; 
+    
+    res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
+}); 
     
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
@@ -144,7 +149,7 @@ app.get('/download-all/:sessionId', async (req, res) => {
     const sessionId = req.params.sessionId;
     try {
         const result = await cloudinary.search
-            .expression(`folder:file-share-app AND public_id:${sessionId}*`)
+            .expression(`public_id:${sessionId}*`)
             .execute();
 
         if (result.resources.length === 0) return res.status(404).send('No files found.');

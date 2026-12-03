@@ -3,6 +3,11 @@ const multer = require('multer');
 const { v4: uuidv4 } = require('uuid');
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const cloudinary = require('cloudinary').v2;
+cloudinary.config({
+  cloud_name: 'eqzwcuhn',
+  api_key: '964118893375683',
+  api_secret: '**********'
+});
 const archiver = require('archiver');
 
 // --- CLOUDINARY CONFIG ---

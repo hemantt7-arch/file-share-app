@@ -9,7 +9,7 @@ const archiver = require('archiver');
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
-  api_secret: '**********'
+  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q'
 });
 
 const app = express();

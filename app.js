@@ -102,25 +102,22 @@ app.post('/upload-add', upload.array('files', 20), (req, res) => {
 });
 
 // ---------- Receiver's Shared Page ----------
+// ---------- Receiver's Shared Page ----------
 app.get('/share/:id', async (req, res) => {
     const sessionId = req.params.id;
     try {
-        const result = await cloudinary.api.resources({
-            type: 'upload',
-            prefix: 'file-share-app/',
-            max_results: 500
-        });
+        // Search for the exact Session ID (ignore the folder path in the query)
+        const result = await cloudinary.search
+            .expression(`public_id:${sessionId}*`)
+            .max_results(500)
+            .execute();
         
-        const sessionFiles = result.resources.filter(f => 
-            f.public_id.includes(`file-share-app/${sessionId}---`)
-        );
-
-        if (sessionFiles.length === 0) {
-            return res.status(404).send('<h2>❌ Link not found or expired</h2>');
+        if (!result.resources || result.resources.length === 0) {
+            return res.status(404).send('<h2>❌ Link not found or expired. Please wait a few seconds and refresh.</h2>');
         }
 
         let listHtml = '';
-        sessionFiles.forEach(f => {
+        result.resources.forEach(f => {
             const originalName = f.public_id.split('---').pop();
             const encodedId = encodeURIComponent(f.public_id);
             
@@ -137,7 +134,7 @@ app.get('/share/:id', async (req, res) => {
             '.file-card { background: #f9f9f9; border: 1px solid #ddd; padding: 15px; margin-bottom: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; }',
             '.btn { display: inline-block; background: #28a745; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; margin-bottom: 20px; }',
             '</style></head><body>',
-            '<h2>📂 Shared Files (' + sessionFiles.length + ')</h2>',
+            '<h2>📂 Shared Files</h2>',
             '<a href="/download-all/' + sessionId + '" class="btn">⬇ Download All as ZIP</a>',
             '<div>' + listHtml + '</div>',
             '<p style="color:#666; font-size:12px; margin-top:30px;">Refresh this page to see any newly added files.</p>',

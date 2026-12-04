@@ -20,15 +20,23 @@ const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: (req, file) => {
     const sessionId = req.headers['x-session-id'] || uuidv4();
+    const linkName = req.headers['x-link-name'];
     
     let originalName = Buffer.from(file.originalname, 'latin1').toString('utf8');
     let safeName = originalName.replace(/[^a-zA-Z0-9.\-]/g, '_'); 
 
-    return {
+    const params = {
       folder: 'file-share-app',
       resource_type: 'auto',
       public_id: `${sessionId}---${uuidv4()}---${safeName}`
     };
+
+    // If a link name was provided, save it to Cloudinary metadata (context)
+    if (linkName) {
+        params.context = `name=${encodeURIComponent(linkName)}`;
+    }
+
+    return params;
   },
 });
 
@@ -52,7 +60,6 @@ app.get('/', (req, res) => {
         '.btn-green { background: #28a745; }',
         '.btn-green:hover { background: #218838; }',
         '.error-text { color: #d9534f; font-weight: bold; }',
-        
         '.recent-item { border-bottom: 1px solid #eee; padding: 15px 0; }',
         '.recent-title { font-weight: bold; color: #333; font-size: 16px; margin-bottom: 5px; }',
         '.recent-link { font-size: 12px; color: #666; word-break: break-all; margin-bottom: 8px; }',
@@ -79,7 +86,6 @@ app.get('/', (req, res) => {
         '</form>',
         '</div>',
 
-        '<!-- RECENT LINKS SECTION -->',
         '<div class="box" id="recentLinksBox" style="display: none;">',
         '<h3>Your Recent Links (Saved on this device)</h3>',
         '<div id="recentLinksList"></div>',
@@ -87,40 +93,25 @@ app.get('/', (req, res) => {
         
         '<div class="result" id="result"></div>',
         '<script>',
-        '// Function to save link to browser memory',
         'function saveLinkToMemory(url, name) {',
         '    let links = JSON.parse(localStorage.getItem("recentLinks") || "[]");',
-        '    ',
-        '    // Format old string links to object format to prevent breaking',
         '    links = links.map(l => typeof l === "string" ? { url: l, name: "Old Link (Unnamed)" } : l);',
-        '',
-        '    // Check if link already exists',
         '    const existingIndex = links.findIndex(l => l.url === url);',
         '    if (existingIndex !== -1) {',
-        '        if (name) links[existingIndex].name = name; // Update name if provided',
+        '        if (name) links[existingIndex].name = name;',
         '    } else {',
-        '        links.unshift({ url: url, name: name || "Untitled Link" }); // Add new to top',
+        '        links.unshift({ url: url, name: name || "Untitled Link" });',
         '    }',
-        '',
-        '    if (links.length > 10) links.pop(); // Keep only last 10',
+        '    if (links.length > 10) links.pop();',
         '    localStorage.setItem("recentLinks", JSON.stringify(links));',
         '    loadRecentLinks();',
         '}',
-        '',
-        '// Function to display links on page load',
         'function loadRecentLinks() {',
         '    let links = JSON.parse(localStorage.getItem("recentLinks") || "[]");',
-        '    // Format old string links',
         '    links = links.map(l => typeof l === "string" ? { url: l, name: "Old Link (Unnamed)" } : l);',
-        '',
         '    const box = document.getElementById("recentLinksBox");',
         '    const list = document.getElementById("recentLinksList");',
-        '    ',
-        '    if (links.length === 0) {',
-        '        box.style.display = "none";',
-        '        return;',
-        '    }',
-        '',
+        '    if (links.length === 0) { box.style.display = "none"; return; }',
         '    box.style.display = "block";',
         '    list.innerHTML = links.map(link => {',
         '        return `<div class="recent-item">',
@@ -130,48 +121,33 @@ app.get('/', (req, res) => {
         '        </div>`;',
         '    }).join("");',
         '}',
-        '',
-        '// Function to auto-fill Option 2',
         'function useLink(link) {',
         '    document.getElementById("existingLink").value = link;',
         '    document.getElementById("existingLink").scrollIntoView({ behavior: "smooth", block: "center" });',
         '    document.getElementById("existingLink").focus();',
         '}',
-        '',
-        '// Load links when page opens',
         'window.onload = loadRecentLinks;',
-        '',
         'async function handleUpload(form, url, sessionId) {',
         '    const result = document.getElementById("result");',
         '    result.innerHTML = "<div class=\'box\'><p>Uploading… please wait.</p></div>";',
         '    const formData = new FormData(form);',
-        '    ',
-        '    // Get the name typed by the user',
         '    const linkName = document.getElementById("linkName").value.trim();',
-        '',
-        '    if(!sessionId) {',
-        '        sessionId = crypto.randomUUID();',
-        '    }',
-        '',
+        '    if(!sessionId) { sessionId = crypto.randomUUID(); }',
         '    try {',
         '        const res = await fetch(url, { ',
         '            method: "POST", ',
         '            body: formData,',
-        '            headers: { "x-session-id": sessionId }',
+        '            headers: { "x-session-id": sessionId, "x-link-name": linkName }',
         '        });',
         '        const data = await res.json();',
         '        if (!res.ok) throw new Error(data.error || "Server crashed.");',
-        '        ',
-        '        // Save the link and its custom name to browser memory',
         '        saveLinkToMemory(data.shareUrl, linkName);',
-        '',
         '        result.innerHTML = `<div class="box"><h3>✅ Success!</h3><p>Share this link:</p><div style="background:#e7f3ff; padding:10px; border-radius:4px; word-break:break-all;"><a href="${data.shareUrl}" target="_blank">${data.shareUrl}</a></div></div>`;',
         '        form.reset();',
         '    } catch (err) {',
         '        result.innerHTML = "<div class=\'box\'><p class=\'error-text\'>Error: " + err.message + "</p></div>";',
         '    }',
         '}',
-        '',
         'document.getElementById("newForm").addEventListener("submit", (e) => { e.preventDefault(); handleUpload(e.target, "/upload-new", null); });',
         'document.getElementById("addForm").addEventListener("submit", (e) => { e.preventDefault(); const link = document.getElementById("existingLink").value; const sessionId = link.split("/").pop(); if(!sessionId) return alert("Invalid link"); handleUpload(e.target, "/upload-add", sessionId); });',
         '</script></body></html>'
@@ -211,6 +187,12 @@ app.get('/share/:id', async (req, res) => {
         
         if (!result.resources || result.resources.length === 0) return res.status(404).send('<h2>❌ Link not found or expired.</h2>');
 
+        // Extract the Link Name from the first file's metadata
+        let linkName = "Shared Files";
+        if (result.resources[0].context && result.resources[0].context.custom && result.resources[0].context.custom.name) {
+            linkName = decodeURIComponent(result.resources[0].context.custom.name);
+        }
+
         let listHtml = '';
         result.resources.forEach(f => {
             const originalName = f.public_id.split('---').pop();
@@ -223,12 +205,61 @@ app.get('/share/:id', async (req, res) => {
 
         const html = [
             '<!DOCTYPE html><html><head><title>Shared Files</title>',
-            '<style>body { font-family: Arial, sans-serif; max-width: 700px; margin: 40px auto; padding: 20px; }',
-            '.btn { display: inline-block; background: #28a745; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; margin-bottom: 20px; }',
+            '<style>',
+            'body { font-family: Arial, sans-serif; max-width: 700px; margin: 40px auto; padding: 20px; background-color: #f9f9f9; }',
+            '.box { background: #fff; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }',
+            'h2 { color: #333; text-align: center; }',
+            'h3 { color: #555; margin-top: 0; }',
+            'input[type="file"] { margin: 10px 0; display: block; width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }',
+            'button { background: #0056b3; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; font-size: 16px; width: 100%; }',
+            'button:hover { background: #004494; }',
+            '.btn-green { background: #28a745; }',
+            '.btn-green:hover { background: #218838; }',
+            '.btn-zip { display: inline-block; text-align: center; background: #e67e22; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; margin-bottom: 20px; width: 100%; box-sizing: border-box; }',
+            '.error-text { color: #d9534f; font-weight: bold; }',
             '</style></head><body>',
-            '<h2>📂 Shared Files (' + result.resources.length + ')</h2>',
-            '<a href="/download-all/' + sessionId + '" class="btn">⬇ Download All as ZIP</a>',
+            '<h2>📁 ' + linkName + '</h2>',
+            
+            '<div class="box">',
+            '<h3>📂 Shared Files (' + result.resources.length + ')</h3>',
+            '<a href="/download-all/' + sessionId + '" class="btn-zip">⬇ Download All as ZIP</a>',
             '<div>' + listHtml + '</div>',
+            '</div>',
+
+            '<div class="box">',
+            '<h3>Upload More Files to This Link</h3>',
+            '<form id="uploadMoreForm">',
+            '<input type="file" id="moreFiles" multiple required>',
+            '<button type="submit" class="btn-green">Upload Files</button>',
+            '</form>',
+            '<div id="uploadStatus"></div>',
+            '</div>',
+
+            '<script>',
+            'document.getElementById("uploadMoreForm").addEventListener("submit", async (e) => {',
+            '    e.preventDefault();',
+            '    const files = document.getElementById("moreFiles").files;',
+            '    if(files.length === 0) return;',
+            '    const status = document.getElementById("uploadStatus");',
+            '    status.innerHTML = "<p style=\'color:#0056b3;\'>Uploading... please wait.</p>";',
+            '    ',
+            '    const formData = new FormData();',
+            '    for(let i=0; i<files.length; i++) { formData.append("files", files[i]); }',
+            '    ',
+            '    try {',
+            '        const res = await fetch("/upload-add", {',
+            '            method: "POST",',
+            '            body: formData,',
+            '            headers: { "x-session-id": "' + sessionId + '", "x-link-name": "' + linkName + '" }',
+            '        });',
+            '        const data = await res.json();',
+            '        if (!res.ok) throw new Error(data.error || "Upload failed");',
+            '        window.location.reload();',
+            '    } catch(err) {',
+            '        status.innerHTML = "<p class=\'error-text\'>Error: " + err.message + "</p>";',
+            '    }',
+            '});',
+            '</script>',
             '</body></html>'
         ].join('\n');
         res.send(html);

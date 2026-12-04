@@ -11,7 +11,7 @@ const https = require('https');
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
-  api_secret: 'Y1pnbMRIsNJIdFyrAHacZBnryA3Q' 
+  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' 
 });
 
 const app = express();

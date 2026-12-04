@@ -6,11 +6,10 @@ const cloudinary = require('cloudinary').v2;
 const archiver = require('archiver');
 
 // --- CLOUDINARY CONFIG ---
-// REPLACE 'YOUR_REAL_API_SECRET' WITH YOUR ACTUAL CLOUDINARY API SECRET
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
-  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' 
+  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' // <--- PUT YOUR REAL SECRET HERE
 });
 
 const app = express();
@@ -20,7 +19,7 @@ const BASE_URL = 'https://file-share-app-pz3k.onrender.com';
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: (req, file) => {
-    // If the browser sends a session ID, use it. Otherwise, create a new UUID.
+    // Safe fallback for session ID
     const sessionId = req.body.sessionId || uuidv4();
     
     return {
@@ -76,7 +75,7 @@ app.get('/', (req, res) => {
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
-    // The filename is returned as: file-share-app/sessionID---uuid---filename
+    // The sessionId is the first part of the first uploaded file's public_id
     const fullId = req.files[0].filename; 
     const sessionId = fullId.split('/').pop().split('---')[0]; 
     
@@ -86,7 +85,10 @@ app.post('/upload-new', upload.array('files', 20), (req, res) => {
 // ---------- API: Add to Existing Link ----------
 app.post('/upload-add', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
+    
     const sessionId = req.body.sessionId;
+    if(!sessionId) return res.status(400).json({ error: 'No Session ID provided.' });
+
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
 
@@ -94,7 +96,6 @@ app.post('/upload-add', upload.array('files', 20), (req, res) => {
 app.get('/share/:id', async (req, res) => {
     const sessionId = req.params.id;
     try {
-        // Use Cloudinary's Admin API to list resources by prefix
         const result = await cloudinary.api.resources({
             type: 'upload',
             prefix: `file-share-app/${sessionId}`,
@@ -107,11 +108,14 @@ app.get('/share/:id', async (req, res) => {
 
         let listHtml = '';
         result.resources.forEach(f => {
-            // Safely get the original name by splitting by '---' and taking the last part
+            // Get the original name
             const originalName = f.public_id.split('---').pop();
+            // Encode the public_id to safely pass it in the URL
+            const encodedId = encodeURIComponent(f.public_id);
+            
             listHtml += `<div class="file-card">
                 <span>📄 ${originalName}</span>
-                <a href="/download/${encodeURIComponent(f.public_id)}" style="color: #007bff;">Download</a>
+                <a href="/download/${encodedId}" style="color: #007bff;">Download</a>
             </div>`;
         });
 
@@ -130,25 +134,24 @@ app.get('/share/:id', async (req, res) => {
         ].join('\n');
         res.send(html);
     } catch (err) {
-        console.error("Cloudinary Error:", err);
-        res.status(500).send('Server Error: ' + err.message);
+        console.error(err);
+        res.status(500).send('Server Error');
     }
 });
 
-// ---------- Download Single File ----------
-// ---------- Download Single File ----------
+// ---------- Download Single File (FIXED) ----------
 app.get('/download/:publicId', async (req, res) => {
     try {
         const publicId = decodeURIComponent(req.params.publicId);
         const originalName = publicId.split('---').pop();
-        
-        // Use Cloudinary's utility to generate a secure attachment link
-        const downloadUrl = cloudinary.utils.private_download_url(publicId, 'auto', {
+        const ext = originalName.split('.').pop(); // Get real extension (e.g., 'pdf', 'jpg')
+
+        // Generate URL without forcing 'auto' extension, just use the actual file extension
+        const downloadUrl = cloudinary.utils.private_download_url(publicId, ext, {
             attachment: true,
             attachment_name: originalName
         });
-        
-        // Redirect the browser to the Cloudinary download link
+
         res.redirect(downloadUrl);
     } catch (err) {
         console.error("Download Error:", err);
@@ -182,7 +185,7 @@ app.get('/download-all/:sessionId', async (req, res) => {
 
         archive.finalize();
     } catch (err) {
-        res.status(500).send('Server Error: ' + err.message);
+        res.status(500).send('Server Error');
     }
 });
 

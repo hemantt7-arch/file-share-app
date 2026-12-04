@@ -4,12 +4,14 @@ const { v4: uuidv4 } = require('uuid');
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const cloudinary = require('cloudinary').v2;
 const archiver = require('archiver');
+const https = require('https');
 
 // --- CLOUDINARY CONFIG ---
+// REPLACE 'YOUR_REAL_API_SECRET' WITH YOUR ACTUAL CLOUDINARY API SECRET
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
-  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' // <--- PUT YOUR REAL SECRET HERE
+  api_secret: 'Y1pnbMRIsNJIdFyrAHacZBnryA3Q' 
 });
 
 const app = express();
@@ -19,7 +21,7 @@ const BASE_URL = 'https://file-share-app-pz3k.onrender.com';
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: (req, file) => {
-    // Safe fallback for session ID
+    // Generate a unique session ID if one wasn't passed
     const sessionId = req.body.sessionId || uuidv4();
     
     return {
@@ -75,7 +77,7 @@ app.get('/', (req, res) => {
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
-    // The sessionId is the first part of the first uploaded file's public_id
+    // Extract session ID from the first uploaded file
     const fullId = req.files[0].filename; 
     const sessionId = fullId.split('/').pop().split('---')[0]; 
     
@@ -96,11 +98,11 @@ app.post('/upload-add', upload.array('files', 20), (req, res) => {
 app.get('/share/:id', async (req, res) => {
     const sessionId = req.params.id;
     try {
-        const result = await cloudinary.api.resources({
-            type: 'upload',
-            prefix: `file-share-app/${sessionId}`,
-            max_results: 500
-        });
+        // Use Search API to find all files (images, raw documents, etc.)
+        const result = await cloudinary.search
+            .expression(`public_id:file-share-app/${sessionId}*`)
+            .max_results(500)
+            .execute();
         
         if (!result.resources || result.resources.length === 0) {
             return res.status(404).send('<h2>❌ Link not found or expired</h2>');
@@ -108,9 +110,7 @@ app.get('/share/:id', async (req, res) => {
 
         let listHtml = '';
         result.resources.forEach(f => {
-            // Get the original name
             const originalName = f.public_id.split('---').pop();
-            // Encode the public_id to safely pass it in the URL
             const encodedId = encodeURIComponent(f.public_id);
             
             listHtml += `<div class="file-card">
@@ -134,40 +134,41 @@ app.get('/share/:id', async (req, res) => {
         ].join('\n');
         res.send(html);
     } catch (err) {
-        console.error(err);
-        res.status(500).send('Server Error');
+        console.error("Cloudinary Error:", err);
+        res.status(500).send('Server Error: ' + err.message);
     }
 });
 
-// ---------- Download Single File (FIXED) ----------
-// ---------- Download Single File (Reliable Stream Method) ----------
-const https = require('https');
-
-// ---------- Download Single File (Admin API Method) ----------
+// ---------- Download Single File (Universal) ----------
 app.get('/download/:publicId', async (req, res) => {
     try {
-        // Decode the ID properly (turns %2F back into /)
         const publicId = decodeURIComponent(req.params.publicId);
         const originalName = publicId.split('---').pop();
+        
+        // Find the exact file to get its secure URL
+        const searchResult = await cloudinary.search
+            .expression(`public_id:${publicId}`)
+            .execute();
 
-        // Ask Cloudinary for the exact, working secure URL for this file
-        const result = await cloudinary.api.resource(publicId, {
-            resource_type: 'image', // Cloudinary stores PDFs as 'image' by default
-            type: 'upload'
+        if (searchResult.resources.length === 0) {
+            return res.status(404).send('File not found in Cloudinary');
+        }
+
+        const fileUrl = searchResult.resources[0].secure_url;
+
+        // Force the browser to download
+        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
+        
+        // Stream the file
+        https.get(fileUrl, (fileStream) => {
+            fileStream.pipe(res);
+        }).on('error', (err) => {
+            res.status(500).send('Error downloading file');
         });
 
-        // Build the download URL using Cloudinary's built-in flag
-        // 'fl_attachment' forces the browser to download it instead of opening it
-        let downloadUrl = result.secure_url.replace('/upload/', '/upload/fl_attachment:');
-        
-        // Append the original name to the end of the URL so it saves correctly
-        downloadUrl = downloadUrl + '?filename=' + encodeURIComponent(originalName);
-
-        // Redirect the browser to this perfect URL
-        res.redirect(downloadUrl);
     } catch (err) {
         console.error("Download Error:", err);
-        res.status(500).send('Error generating download link. Check server logs.');
+        res.status(500).send('Error generating download link.');
     }
 });
 
@@ -175,11 +176,10 @@ app.get('/download/:publicId', async (req, res) => {
 app.get('/download-all/:sessionId', async (req, res) => {
     const sessionId = req.params.sessionId;
     try {
-        const result = await cloudinary.api.resources({
-            type: 'upload',
-            prefix: `file-share-app/${sessionId}`,
-            max_results: 500
-        });
+        const result = await cloudinary.search
+            .expression(`public_id:file-share-app/${sessionId}*`)
+            .max_results(500)
+            .execute();
 
         if (!result.resources || result.resources.length === 0) return res.status(404).send('No files found.');
 

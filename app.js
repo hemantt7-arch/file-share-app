@@ -94,22 +94,28 @@ app.post('/upload-add', upload.array('files', 20), (req, res) => {
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
 
-// ---------- Receiver's Shared Page ----------
+// ---------- Receiver's Shared Page (FIXED FOR EXCEL/ALL FILES) ----------
 app.get('/share/:id', async (req, res) => {
     const sessionId = req.params.id;
     try {
-        // Use Search API to find all files (images, raw documents, etc.)
-        const result = await cloudinary.search
-            .expression(`public_id:file-share-app/${sessionId}*`)
-            .max_results(500)
-            .execute();
+        // Fetch ALL files from the folder using the reliable Admin API
+        const result = await cloudinary.api.resources({
+            type: 'upload',
+            prefix: 'file-share-app/',
+            max_results: 500
+        });
         
-        if (!result.resources || result.resources.length === 0) {
+        // Manually filter for the session ID
+        const sessionFiles = result.resources.filter(f => 
+            f.public_id.includes(`file-share-app/${sessionId}---`)
+        );
+
+        if (sessionFiles.length === 0) {
             return res.status(404).send('<h2>❌ Link not found or expired</h2>');
         }
 
         let listHtml = '';
-        result.resources.forEach(f => {
+        sessionFiles.forEach(f => {
             const originalName = f.public_id.split('---').pop();
             const encodedId = encodeURIComponent(f.public_id);
             
@@ -139,27 +145,29 @@ app.get('/share/:id', async (req, res) => {
     }
 });
 
-// ---------- Download Single File (Universal) ----------
+// ---------- Download Single File (FIXED FOR ALL TYPES) ----------
 app.get('/download/:publicId', async (req, res) => {
     try {
         const publicId = decodeURIComponent(req.params.publicId);
         const originalName = publicId.split('---').pop();
         
-        // Find the exact file to get its secure URL
-        const searchResult = await cloudinary.search
-            .expression(`public_id:${publicId}`)
-            .execute();
+        // Fetch the exact file data
+        const result = await cloudinary.api.resources({
+            type: 'upload',
+            prefix: publicId,
+            max_results: 1
+        });
 
-        if (searchResult.resources.length === 0) {
+        if (!result.resources || result.resources.length === 0) {
             return res.status(404).send('File not found in Cloudinary');
         }
 
-        const fileUrl = searchResult.resources[0].secure_url;
+        const fileUrl = result.resources[0].secure_url;
 
         // Force the browser to download
         res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
         
-        // Stream the file
+        // Stream the file directly
         https.get(fileUrl, (fileStream) => {
             fileStream.pipe(res);
         }).on('error', (err) => {
@@ -176,19 +184,24 @@ app.get('/download/:publicId', async (req, res) => {
 app.get('/download-all/:sessionId', async (req, res) => {
     const sessionId = req.params.sessionId;
     try {
-        const result = await cloudinary.search
-            .expression(`public_id:file-share-app/${sessionId}*`)
-            .max_results(500)
-            .execute();
+        const result = await cloudinary.api.resources({
+            type: 'upload',
+            prefix: 'file-share-app/',
+            max_results: 500
+        });
 
-        if (!result.resources || result.resources.length === 0) return res.status(404).send('No files found.');
+        const sessionFiles = result.resources.filter(f => 
+            f.public_id.includes(`file-share-app/${sessionId}---`)
+        );
+
+        if (sessionFiles.length === 0) return res.status(404).send('No files found.');
 
         res.attachment(`${sessionId}.zip`);
         const archive = archiver('zip', { zlib: { level: 9 } });
         archive.on('error', (err) => res.status(500).send({ error: err.message }));
         archive.pipe(res);
 
-        for (const file of result.resources) {
+        for (const file of sessionFiles) {
             const originalName = file.public_id.split('---').pop();
             const fileRes = await fetch(file.secure_url);
             const buffer = Buffer.from(await fileRes.arrayBuffer());

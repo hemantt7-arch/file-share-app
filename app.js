@@ -76,14 +76,12 @@ app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
     // Get the exact sessionId that Cloudinary generated for us
-    const fullId = req.files[0].filename; // Example: 1234-5678---uuid---file.jpg
-    const sessionId = fullId.split('---')[0]; 
+    const fullId = req.files[0].filename; 
+    const sessionId = fullId.split('---')[0];
     
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 }); 
     
-    res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
-});
 
 // ---------- API: Add to Existing Link ----------
 app.post('/upload-add', upload.array('files', 20), (req, res) => {

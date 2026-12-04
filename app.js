@@ -140,19 +140,32 @@ app.get('/share/:id', async (req, res) => {
 });
 
 // ---------- Download Single File (FIXED) ----------
-app.get('/download/:publicId', async (req, res) => {
+// ---------- Download Single File (Reliable Stream Method) ----------
+const https = require('https');
+
+app.get('/download/:publicId', (req, res) => {
     try {
         const publicId = decodeURIComponent(req.params.publicId);
         const originalName = publicId.split('---').pop();
-        const ext = originalName.split('.').pop(); // Get real extension (e.g., 'pdf', 'jpg')
+        
+        // Manually construct the Cloudinary URL without any transformations
+        // This bypasses the SDK's 'auto' extension bug for documents
+        const cloudinaryUrl = `https://res.cloudinary.com/eqzwcuhn/image/upload/${publicId}`;
 
-        // Generate URL without forcing 'auto' extension, just use the actual file extension
-        const downloadUrl = cloudinary.utils.private_download_url(publicId, ext, {
-            attachment: true,
-            attachment_name: originalName
+        // Set headers to force the browser to download the file with its original name
+        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
+
+        // Fetch the file from Cloudinary and stream it directly to the user
+        https.get(cloudinaryUrl, (fileStream) => {
+            if (fileStream.statusCode !== 200) {
+                return res.status(404).send('File not found in Cloudinary');
+            }
+            // Pipe the file data directly to the user's browser
+            fileStream.pipe(res);
+        }).on('error', (err) => {
+            res.status(500).send('Error downloading file');
         });
 
-        res.redirect(downloadUrl);
     } catch (err) {
         console.error("Download Error:", err);
         res.status(500).send('Error generating download link.');

@@ -149,7 +149,7 @@ app.get('/download-all/:sessionId', async (req, res) => {
     const sessionId = req.params.sessionId;
     try {
         const result = await cloudinary.search
-            .expression(`public_id:${sessionId}*`)
+            .expression(`folder:file-share-app AND public_id:${sessionId}*`)
             .execute();
 
         if (result.resources.length === 0) return res.status(404).send('No files found.');

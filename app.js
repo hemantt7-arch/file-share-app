@@ -24,7 +24,7 @@ function isExpired(dateString) {
     return (Date.now() - new Date(dateString).getTime()) > TEN_DAYS_MS;
 }
 
-// Background cleanup function (runs when homepage is visited)
+// Background cleanup function
 async function cleanupExpiredFiles() {
     try {
         const result = await cloudinary.api.resources({
@@ -32,7 +32,6 @@ async function cleanupExpiredFiles() {
             prefix: 'file-share-app/',
             max_results: 500
         });
-        
         for (const file of result.resources) {
             if (isExpired(file.created_at)) {
                 await cloudinary.uploader.destroy(file.public_id);
@@ -74,7 +73,6 @@ const upload = multer({
 
 // ---------- Home page ----------
 app.get('/', (req, res) => {
-    // Trigger background cleanup without making the user wait
     cleanupExpiredFiles(); 
 
     const html = [
@@ -95,12 +93,12 @@ app.get('/', (req, res) => {
         '.recent-link { font-size: 12px; color: #666; word-break: break-all; margin-bottom: 8px; }',
         '.btn-small { background: #6c757d; width: auto; padding: 6px 12px; font-size: 13px; display: inline-block; }',
         '.btn-small:hover { background: #5a6268; }',
+        '.warning-box { background: #fff3cd; color: #856404; padding: 15px; border-radius: 4px; border: 1px solid #ffeeba; margin-top: 15px; font-size: 14px; line-height: 1.5; }',
         '</style></head><body>',
         '<h2>KOSPL File Sharing Portal</h2>',
         
         '<div class="box">',
         '<h3>Option 1: Create New Share Link</h3>',
-        '<p style="font-size: 12px; color: #888; margin-top: -10px; margin-bottom: 10px;">Files will auto-delete after ' + EXPIRATION_DAYS + ' days.</p>',
         '<form id="newForm" enctype="multipart/form-data">',
         '<input type="text" id="linkName" placeholder="Name this link (e.g., KOSPL Invoices) - Optional">',
         '<input type="file" name="files" multiple required>',
@@ -169,7 +167,18 @@ app.get('/', (req, res) => {
         '        const data = await res.json();',
         '        if (!res.ok) throw new Error(data.error || "Server crashed.");',
         '        saveLinkToMemory(data.shareUrl, linkName);',
-        '        result.innerHTML = `<div class="box"><h3>✅ Success!</h3><p>Share this link:</p><div style="background:#e7f3ff; padding:10px; border-radius:4px; word-break:break-all;"><a href="${data.shareUrl}" target="_blank">${data.shareUrl}</a></div></div>`;',
+        '        ',
+        '        // --- NOTIFICATION INCLUDED HERE ---',
+        '        result.innerHTML = `<div class="box">',
+        '            <h3>✅ Success!</h3>',
+        '            <p>Share this link:</p>',
+        '            <div style="background:#e7f3ff; padding:10px; border-radius:4px; word-break:break-all; margin-bottom:10px;">',
+        '                <a href="${data.shareUrl}" target="_blank">${data.shareUrl}</a>',
+        '            </div>',
+        '            <div class="warning-box">',
+        '                ⚠️ <strong>Important Notice:</strong> This link and all uploaded files will be <strong>permanently deleted after 10 days</strong> from today. Please download them before they expire.',
+        '            </div>',
+        '</div>`;',
         '        form.reset();',
         '    } catch (err) {',
         '        result.innerHTML = "<div class=\'box\'><p class=\'error-text\'>Error: " + err.message + "</p></div>";',
@@ -216,9 +225,7 @@ app.get('/share/:id', async (req, res) => {
             return res.status(404).send('<h2>❌ Link not found or already expired.</h2>');
         }
 
-        // Check if the files are older than 10 days
         if (isExpired(result.resources[0].created_at)) {
-            // Delete them now that we know they are expired
             result.resources.forEach(f => cloudinary.uploader.destroy(f.public_id));
             return res.status(410).send('<h2>❌ This link has expired (older than ' + EXPIRATION_DAYS + ' days). Files have been deleted.</h2>');
         }
@@ -252,10 +259,15 @@ app.get('/share/:id', async (req, res) => {
             '.btn-green:hover { background: #218838; }',
             '.btn-zip { display: inline-block; text-align: center; background: #e67e22; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; margin-bottom: 20px; width: 100%; box-sizing: border-box; }',
             '.error-text { color: #d9534f; font-weight: bold; }',
+            '.warning-box { background: #fff3cd; color: #856404; padding: 15px; border-radius: 4px; border: 1px solid #ffeeba; margin-bottom: 20px; font-size: 14px; text-align: center; font-weight: bold; }',
             '</style></head><body>',
             '<h2>📁 ' + linkName + '</h2>',
-            '<p style="text-align:center; color:#888; font-size:12px; margin-top:-15px;">Expires ' + EXPIRATION_DAYS + ' days after upload.</p>',
             
+            // --- NOTIFICATION INCLUDED HERE ---
+            '<div class="warning-box">',
+            '⚠️ Notice: These files are set to automatically delete after 10 days.',
+            '</div>',
+
             '<div class="box">',
             '<h3>📂 Shared Files (' + result.resources.length + ')</h3>',
             '<a href="/download-all/' + sessionId + '" class="btn-zip">⬇ Download All as ZIP</a>',
@@ -318,7 +330,6 @@ app.get('/download/:publicId', async (req, res) => {
 
         if (!result.resources || result.resources.length === 0) return res.status(404).send('File not found or expired.');
 
-        // Check if the file is expired before allowing download
         if (isExpired(result.resources[0].created_at)) {
             cloudinary.uploader.destroy(publicId);
             return res.status(410).send('This file has expired and been deleted.');
@@ -350,7 +361,6 @@ app.get('/download-all/:sessionId', async (req, res) => {
 
         if (!result.resources || result.resources.length === 0) return res.status(404).send('No files found.');
 
-        // Check for expiration before zipping
         if (isExpired(result.resources[0].created_at)) {
             result.resources.forEach(f => cloudinary.uploader.destroy(f.public_id));
             return res.status(410).send('This link has expired and files have been deleted.');

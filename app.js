@@ -10,7 +10,7 @@ const https = require('https');
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
-  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' // Make sure this is your real secret
+  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' 
 });
 
 const app = express();
@@ -20,7 +20,6 @@ const BASE_URL = 'https://file-share-app-pz3k.onrender.com';
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: (req, file) => {
-    // The frontend will now always send the sessionId
     const sessionId = req.body.sessionId || uuidv4();
     
     return {
@@ -55,8 +54,6 @@ app.get('/', (req, res) => {
         '    result.innerHTML = "<p>Uploading…</p>";',
         '    const formData = new FormData(form);',
         '    ',
-        '    // CRITICAL FIX: If it\'s a new link, generate the ID HERE on the frontend',
-        '    // This ensures ALL selected files get the EXACT SAME ID.',
         '    if(!sessionId) {',
         '        sessionId = crypto.randomUUID();',
         '    }',
@@ -84,7 +81,6 @@ app.get('/', (req, res) => {
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
-    // The frontend now sends the exact sessionId
     const sessionId = req.body.sessionId;
     if(!sessionId) return res.status(400).json({ error: 'No Session ID provided.' });
 
@@ -101,19 +97,19 @@ app.post('/upload-add', upload.array('files', 20), (req, res) => {
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
 
-// ---------- Receiver's Shared Page ----------
-// ---------- Receiver's Shared Page ----------
+// ---------- Receiver's Shared Page (Instant Database Query) ----------
 app.get('/share/:id', async (req, res) => {
     const sessionId = req.params.id;
     try {
-        // Search for the exact Session ID (ignore the folder path in the query)
-        const result = await cloudinary.search
-            .expression(`public_id:${sessionId}*`)
-            .max_results(500)
-            .execute();
+        // Use api.resources with the exact prefix. This queries the database directly (no index delay)
+        const result = await cloudinary.api.resources({
+            type: 'upload',
+            prefix: `file-share-app/${sessionId}`,
+            max_results: 500
+        });
         
         if (!result.resources || result.resources.length === 0) {
-            return res.status(404).send('<h2>❌ Link not found or expired. Please wait a few seconds and refresh.</h2>');
+            return res.status(404).send('<h2>❌ Link not found or expired.</h2>');
         }
 
         let listHtml = '';
@@ -134,7 +130,7 @@ app.get('/share/:id', async (req, res) => {
             '.file-card { background: #f9f9f9; border: 1px solid #ddd; padding: 15px; margin-bottom: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; }',
             '.btn { display: inline-block; background: #28a745; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; margin-bottom: 20px; }',
             '</style></head><body>',
-            '<h2>📂 Shared Files</h2>',
+            '<h2>📂 Shared Files (' + result.resources.length + ')</h2>',
             '<a href="/download-all/' + sessionId + '" class="btn">⬇ Download All as ZIP</a>',
             '<div>' + listHtml + '</div>',
             '<p style="color:#666; font-size:12px; margin-top:30px;">Refresh this page to see any newly added files.</p>',
@@ -183,10 +179,11 @@ app.get('/download/:publicId', async (req, res) => {
 app.get('/download-all/:sessionId', async (req, res) => {
     const sessionId = req.params.sessionId;
     try {
-        const result = await cloudinary.search
-            .expression(`folder:file-share-app AND public_id:file-share-app/${sessionId}*`)
-            .max_results(500)
-            .execute();
+        const result = await cloudinary.api.resources({
+            type: 'upload',
+            prefix: `file-share-app/${sessionId}`,
+            max_results: 500
+        });
 
         if (!result.resources || result.resources.length === 0) return res.status(404).send('No files found.');
 

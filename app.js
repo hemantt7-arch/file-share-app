@@ -7,11 +7,10 @@ const archiver = require('archiver');
 const https = require('https');
 
 // --- CLOUDINARY CONFIG ---
-// REPLACE 'YOUR_REAL_API_SECRET' WITH YOUR ACTUAL CLOUDINARY API SECRET
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
-  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' 
+  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' // Make sure this is your real secret
 });
 
 const app = express();
@@ -21,7 +20,7 @@ const BASE_URL = 'https://file-share-app-pz3k.onrender.com';
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: (req, file) => {
-    // Generate a unique session ID if one wasn't passed
+    // The frontend will now always send the sessionId
     const sessionId = req.body.sessionId || uuidv4();
     
     return {
@@ -55,7 +54,14 @@ app.get('/', (req, res) => {
         '    const result = document.getElementById("result");',
         '    result.innerHTML = "<p>Uploading…</p>";',
         '    const formData = new FormData(form);',
-        '    if(sessionId) formData.append("sessionId", sessionId);',
+        '    ',
+        '    // CRITICAL FIX: If it\'s a new link, generate the ID HERE on the frontend',
+        '    // This ensures ALL selected files get the EXACT SAME ID.',
+        '    if(!sessionId) {',
+        '        sessionId = crypto.randomUUID();',
+        '    }',
+        '    formData.append("sessionId", sessionId);',
+        '',
         '    try {',
         '        const res = await fetch(url, { method: "POST", body: formData });',
         '        const data = await res.json();',
@@ -66,6 +72,7 @@ app.get('/', (req, res) => {
         '        result.innerHTML = "<p style=\'color:red;\'>Error: " + err.message + "</p>";',
         '    }',
         '}',
+        '',
         'document.getElementById("newForm").addEventListener("submit", (e) => { e.preventDefault(); handleUpload(e.target, "/upload-new", null); });',
         'document.getElementById("addForm").addEventListener("submit", (e) => { e.preventDefault(); const link = document.getElementById("existingLink").value; const sessionId = link.split("/").pop(); if(!sessionId) return alert("Invalid link"); handleUpload(e.target, "/upload-add", sessionId); });',
         '</script></body></html>'
@@ -77,10 +84,10 @@ app.get('/', (req, res) => {
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
-    // Extract session ID from the first uploaded file
-    const fullId = req.files[0].filename; 
-    const sessionId = fullId.split('/').pop().split('---')[0]; 
-    
+    // The frontend now sends the exact sessionId
+    const sessionId = req.body.sessionId;
+    if(!sessionId) return res.status(400).json({ error: 'No Session ID provided.' });
+
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
 
@@ -94,18 +101,16 @@ app.post('/upload-add', upload.array('files', 20), (req, res) => {
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 });
 
-// ---------- Receiver's Shared Page (FIXED FOR EXCEL/ALL FILES) ----------
+// ---------- Receiver's Shared Page ----------
 app.get('/share/:id', async (req, res) => {
     const sessionId = req.params.id;
     try {
-        // Fetch ALL files from the folder using the reliable Admin API
         const result = await cloudinary.api.resources({
             type: 'upload',
             prefix: 'file-share-app/',
             max_results: 500
         });
         
-        // Manually filter for the session ID
         const sessionFiles = result.resources.filter(f => 
             f.public_id.includes(`file-share-app/${sessionId}---`)
         );
@@ -132,7 +137,7 @@ app.get('/share/:id', async (req, res) => {
             '.file-card { background: #f9f9f9; border: 1px solid #ddd; padding: 15px; margin-bottom: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; }',
             '.btn { display: inline-block; background: #28a745; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; margin-bottom: 20px; }',
             '</style></head><body>',
-            '<h2>📂 Shared Files</h2>',
+            '<h2>📂 Shared Files (' + sessionFiles.length + ')</h2>',
             '<a href="/download-all/' + sessionId + '" class="btn">⬇ Download All as ZIP</a>',
             '<div>' + listHtml + '</div>',
             '<p style="color:#666; font-size:12px; margin-top:30px;">Refresh this page to see any newly added files.</p>',
@@ -145,13 +150,12 @@ app.get('/share/:id', async (req, res) => {
     }
 });
 
-// ---------- Download Single File (FIXED FOR ALL TYPES) ----------
+// ---------- Download Single File ----------
 app.get('/download/:publicId', async (req, res) => {
     try {
         const publicId = decodeURIComponent(req.params.publicId);
         const originalName = publicId.split('---').pop();
         
-        // Fetch the exact file data
         const result = await cloudinary.api.resources({
             type: 'upload',
             prefix: publicId,
@@ -164,10 +168,8 @@ app.get('/download/:publicId', async (req, res) => {
 
         const fileUrl = result.resources[0].secure_url;
 
-        // Force the browser to download
         res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
         
-        // Stream the file directly
         https.get(fileUrl, (fileStream) => {
             fileStream.pipe(res);
         }).on('error', (err) => {

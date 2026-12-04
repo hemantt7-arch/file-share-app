@@ -143,32 +143,31 @@ app.get('/share/:id', async (req, res) => {
 // ---------- Download Single File (Reliable Stream Method) ----------
 const https = require('https');
 
-app.get('/download/:publicId', (req, res) => {
+// ---------- Download Single File (Admin API Method) ----------
+app.get('/download/:publicId', async (req, res) => {
     try {
+        // Decode the ID properly (turns %2F back into /)
         const publicId = decodeURIComponent(req.params.publicId);
         const originalName = publicId.split('---').pop();
-        
-        // Manually construct the Cloudinary URL without any transformations
-        // This bypasses the SDK's 'auto' extension bug for documents
-        const cloudinaryUrl = `https://res.cloudinary.com/eqzwcuhn/image/upload/${publicId}`;
 
-        // Set headers to force the browser to download the file with its original name
-        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
-
-        // Fetch the file from Cloudinary and stream it directly to the user
-        https.get(cloudinaryUrl, (fileStream) => {
-            if (fileStream.statusCode !== 200) {
-                return res.status(404).send('File not found in Cloudinary');
-            }
-            // Pipe the file data directly to the user's browser
-            fileStream.pipe(res);
-        }).on('error', (err) => {
-            res.status(500).send('Error downloading file');
+        // Ask Cloudinary for the exact, working secure URL for this file
+        const result = await cloudinary.api.resource(publicId, {
+            resource_type: 'image', // Cloudinary stores PDFs as 'image' by default
+            type: 'upload'
         });
 
+        // Build the download URL using Cloudinary's built-in flag
+        // 'fl_attachment' forces the browser to download it instead of opening it
+        let downloadUrl = result.secure_url.replace('/upload/', '/upload/fl_attachment:');
+        
+        // Append the original name to the end of the URL so it saves correctly
+        downloadUrl = downloadUrl + '?filename=' + encodeURIComponent(originalName);
+
+        // Redirect the browser to this perfect URL
+        res.redirect(downloadUrl);
     } catch (err) {
         console.error("Download Error:", err);
-        res.status(500).send('Error generating download link.');
+        res.status(500).send('Error generating download link. Check server logs.');
     }
 });
 

@@ -6,10 +6,11 @@ const cloudinary = require('cloudinary').v2;
 const archiver = require('archiver');
 
 // --- CLOUDINARY CONFIG ---
+// REPLACE '1pnbMRIsNJIdFyrAHacZBnryA3Q' WITH YOUR ACTUAL CLOUDINARY API SECRET
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
-  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' // <--- PUT YOUR REAL SECRET HERE
+  api_secret: '1pnbMRIsNJIdFyrAHacZBnryA3Q' 
 });
 
 const app = express();
@@ -75,15 +76,12 @@ app.get('/', (req, res) => {
 app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
-    // Get the exact sessionId that Cloudinary generated for us
-        // The filename is returned as: file-share-app/sessionID---uuid---filename
+    // The filename is returned as: file-share-app/sessionID---uuid---filename
     const fullId = req.files[0].filename; 
-    // We split by the slash first to remove the folder name, then grab the sessionId
     const sessionId = fullId.split('/').pop().split('---')[0]; 
     
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
-}); 
-    
+});
 
 // ---------- API: Add to Existing Link ----------
 app.post('/upload-add', upload.array('files', 20), (req, res) => {
@@ -104,7 +102,8 @@ app.get('/share/:id', async (req, res) => {
 
         let listHtml = '';
         result.resources.forEach(f => {
-            const originalName = f.public_id.split('---')[2];
+            // Safely get the original name by splitting by '---' and taking the last part
+            const originalName = f.public_id.split('---').pop();
             listHtml += `<div class="file-card">
                 <span>📄 ${originalName}</span>
                 <a href="/download/${f.public_id}" style="color: #007bff;">Download</a>
@@ -133,7 +132,7 @@ app.get('/share/:id', async (req, res) => {
 // ---------- Download Single File ----------
 app.get('/download/:publicId', async (req, res) => {
     const publicId = req.params.publicId;
-    const originalName = publicId.split('---')[2];
+    const originalName = publicId.split('---').pop();
     
     const downloadUrl = cloudinary.url(publicId, {
         resource_type: 'auto',
@@ -160,7 +159,7 @@ app.get('/download-all/:sessionId', async (req, res) => {
         archive.pipe(res);
 
         for (const file of result.resources) {
-            const originalName = file.public_id.split('---')[2];
+            const originalName = file.public_id.split('---').pop();
             const fileRes = await fetch(file.secure_url);
             const buffer = Buffer.from(await fileRes.arrayBuffer());
             archive.append(buffer, { name: originalName });

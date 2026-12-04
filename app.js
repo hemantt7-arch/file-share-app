@@ -186,24 +186,19 @@ app.get('/download/:publicId', async (req, res) => {
 app.get('/download-all/:sessionId', async (req, res) => {
     const sessionId = req.params.sessionId;
     try {
-        const result = await cloudinary.api.resources({
-            type: 'upload',
-            prefix: 'file-share-app/',
-            max_results: 500
-        });
+        const result = await cloudinary.search
+            .expression(`folder:file-share-app AND public_id:file-share-app/${sessionId}*`)
+            .max_results(500)
+            .execute();
 
-        const sessionFiles = result.resources.filter(f => 
-            f.public_id.includes(`file-share-app/${sessionId}---`)
-        );
-
-        if (sessionFiles.length === 0) return res.status(404).send('No files found.');
+        if (!result.resources || result.resources.length === 0) return res.status(404).send('No files found.');
 
         res.attachment(`${sessionId}.zip`);
         const archive = archiver('zip', { zlib: { level: 9 } });
         archive.on('error', (err) => res.status(500).send({ error: err.message }));
         archive.pipe(res);
 
-        for (const file of sessionFiles) {
+        for (const file of result.resources) {
             const originalName = file.public_id.split('---').pop();
             const fileRes = await fetch(file.secure_url);
             const buffer = Buffer.from(await fileRes.arrayBuffer());

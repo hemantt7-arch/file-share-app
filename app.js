@@ -6,7 +6,7 @@ const cloudinary = require('cloudinary').v2;
 const archiver = require('archiver');
 
 // --- CLOUDINARY CONFIG ---
-// REPLACE '1pnbMRIsNJIdFyrAHacZBnryA3Q' WITH YOUR ACTUAL CLOUDINARY API SECRET
+// REPLACE 'YOUR_REAL_API_SECRET' WITH YOUR ACTUAL CLOUDINARY API SECRET
 cloudinary.config({
   cloud_name: 'eqzwcuhn',
   api_key: '964118893375683',
@@ -94,11 +94,16 @@ app.post('/upload-add', upload.array('files', 20), (req, res) => {
 app.get('/share/:id', async (req, res) => {
     const sessionId = req.params.id;
     try {
-        const result = await cloudinary.search
-            .expression(`folder:file-share-app AND public_id:${sessionId}*`)
-            .execute();
+        // Use Cloudinary's Admin API to list resources by prefix
+        const result = await cloudinary.api.resources({
+            type: 'upload',
+            prefix: `file-share-app/${sessionId}`,
+            max_results: 500
+        });
         
-        if (result.resources.length === 0) return res.status(404).send('<h2>❌ Link not found or expired</h2>');
+        if (!result.resources || result.resources.length === 0) {
+            return res.status(404).send('<h2>❌ Link not found or expired</h2>');
+        }
 
         let listHtml = '';
         result.resources.forEach(f => {
@@ -106,7 +111,7 @@ app.get('/share/:id', async (req, res) => {
             const originalName = f.public_id.split('---').pop();
             listHtml += `<div class="file-card">
                 <span>📄 ${originalName}</span>
-                <a href="/download/${f.public_id}" style="color: #007bff;">Download</a>
+                <a href="/download/${encodeURIComponent(f.public_id)}" style="color: #007bff;">Download</a>
             </div>`;
         });
 
@@ -125,13 +130,15 @@ app.get('/share/:id', async (req, res) => {
         ].join('\n');
         res.send(html);
     } catch (err) {
-        res.status(500).send('Server Error');
+        console.error("Cloudinary Error:", err);
+        res.status(500).send('Server Error: ' + err.message);
     }
 });
 
 // ---------- Download Single File ----------
 app.get('/download/:publicId', async (req, res) => {
-    const publicId = req.params.publicId;
+    // Decode the URL to handle the folder path correctly
+    const publicId = decodeURIComponent(req.params.publicId);
     const originalName = publicId.split('---').pop();
     
     const downloadUrl = cloudinary.url(publicId, {
@@ -147,11 +154,13 @@ app.get('/download/:publicId', async (req, res) => {
 app.get('/download-all/:sessionId', async (req, res) => {
     const sessionId = req.params.sessionId;
     try {
-        const result = await cloudinary.search
-            .expression(`folder:file-share-app AND public_id:${sessionId}*`)
-            .execute();
+        const result = await cloudinary.api.resources({
+            type: 'upload',
+            prefix: `file-share-app/${sessionId}`,
+            max_results: 500
+        });
 
-        if (result.resources.length === 0) return res.status(404).send('No files found.');
+        if (!result.resources || result.resources.length === 0) return res.status(404).send('No files found.');
 
         res.attachment(`${sessionId}.zip`);
         const archive = archiver('zip', { zlib: { level: 9 } });
@@ -167,7 +176,7 @@ app.get('/download-all/:sessionId', async (req, res) => {
 
         archive.finalize();
     } catch (err) {
-        res.status(500).send('Server Error');
+        res.status(500).send('Server Error: ' + err.message);
     }
 });
 

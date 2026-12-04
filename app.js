@@ -15,6 +15,34 @@ cloudinary.config({
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const EXPIRATION_DAYS = 10;
+const TEN_DAYS_MS = EXPIRATION_DAYS * 24 * 60 * 60 * 1000;
+
+// Helper function to check if a file is older than 10 days
+function isExpired(dateString) {
+    if (!dateString) return false;
+    return (Date.now() - new Date(dateString).getTime()) > TEN_DAYS_MS;
+}
+
+// Background cleanup function (runs when homepage is visited)
+async function cleanupExpiredFiles() {
+    try {
+        const result = await cloudinary.api.resources({
+            type: 'upload',
+            prefix: 'file-share-app/',
+            max_results: 500
+        });
+        
+        for (const file of result.resources) {
+            if (isExpired(file.created_at)) {
+                await cloudinary.uploader.destroy(file.public_id);
+                console.log(`🗑️ Deleted expired file: ${file.public_id}`);
+            }
+        }
+    } catch (err) {
+        console.error("Cleanup error:", err);
+    }
+}
 
 const storage = new CloudinaryStorage({
   cloudinary: cloudinary,
@@ -31,7 +59,6 @@ const storage = new CloudinaryStorage({
       public_id: `${sessionId}---${uuidv4()}---${safeName}`
     };
 
-    // If a link name was provided, save it to Cloudinary metadata (context)
     if (linkName) {
         params.context = `name=${encodeURIComponent(linkName)}`;
     }
@@ -47,6 +74,9 @@ const upload = multer({
 
 // ---------- Home page ----------
 app.get('/', (req, res) => {
+    // Trigger background cleanup without making the user wait
+    cleanupExpiredFiles(); 
+
     const html = [
         '<!DOCTYPE html><html><head><title>File Share</title>',
         '<style>',
@@ -70,6 +100,7 @@ app.get('/', (req, res) => {
         
         '<div class="box">',
         '<h3>Option 1: Create New Share Link</h3>',
+        '<p style="font-size: 12px; color: #888; margin-top: -10px; margin-bottom: 10px;">Files will auto-delete after ' + EXPIRATION_DAYS + ' days.</p>',
         '<form id="newForm" enctype="multipart/form-data">',
         '<input type="text" id="linkName" placeholder="Name this link (e.g., KOSPL Invoices) - Optional">',
         '<input type="file" name="files" multiple required>',
@@ -97,11 +128,7 @@ app.get('/', (req, res) => {
         '    let links = JSON.parse(localStorage.getItem("recentLinks") || "[]");',
         '    links = links.map(l => typeof l === "string" ? { url: l, name: "Old Link (Unnamed)" } : l);',
         '    const existingIndex = links.findIndex(l => l.url === url);',
-        '    if (existingIndex !== -1) {',
-        '        if (name) links[existingIndex].name = name;',
-        '    } else {',
-        '        links.unshift({ url: url, name: name || "Untitled Link" });',
-        '    }',
+        '    if (existingIndex !== -1) { if (name) links[existingIndex].name = name; } else { links.unshift({ url: url, name: name || "Untitled Link" }); }',
         '    if (links.length > 10) links.pop();',
         '    localStorage.setItem("recentLinks", JSON.stringify(links));',
         '    loadRecentLinks();',
@@ -185,9 +212,17 @@ app.get('/share/:id', async (req, res) => {
             max_results: 500
         });
         
-        if (!result.resources || result.resources.length === 0) return res.status(404).send('<h2>❌ Link not found or expired.</h2>');
+        if (!result.resources || result.resources.length === 0) {
+            return res.status(404).send('<h2>❌ Link not found or already expired.</h2>');
+        }
 
-        // Extract the Link Name from the first file's metadata
+        // Check if the files are older than 10 days
+        if (isExpired(result.resources[0].created_at)) {
+            // Delete them now that we know they are expired
+            result.resources.forEach(f => cloudinary.uploader.destroy(f.public_id));
+            return res.status(410).send('<h2>❌ This link has expired (older than ' + EXPIRATION_DAYS + ' days). Files have been deleted.</h2>');
+        }
+
         let linkName = "Shared Files";
         if (result.resources[0].context && result.resources[0].context.custom && result.resources[0].context.custom.name) {
             linkName = decodeURIComponent(result.resources[0].context.custom.name);
@@ -219,6 +254,7 @@ app.get('/share/:id', async (req, res) => {
             '.error-text { color: #d9534f; font-weight: bold; }',
             '</style></head><body>',
             '<h2>📁 ' + linkName + '</h2>',
+            '<p style="text-align:center; color:#888; font-size:12px; margin-top:-15px;">Expires ' + EXPIRATION_DAYS + ' days after upload.</p>',
             
             '<div class="box">',
             '<h3>📂 Shared Files (' + result.resources.length + ')</h3>',
@@ -280,7 +316,13 @@ app.get('/download/:publicId', async (req, res) => {
             max_results: 1
         });
 
-        if (!result.resources || result.resources.length === 0) return res.status(404).send('File not found.');
+        if (!result.resources || result.resources.length === 0) return res.status(404).send('File not found or expired.');
+
+        // Check if the file is expired before allowing download
+        if (isExpired(result.resources[0].created_at)) {
+            cloudinary.uploader.destroy(publicId);
+            return res.status(410).send('This file has expired and been deleted.');
+        }
 
         const fileUrl = result.resources[0].secure_url;
         res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(originalName)}"`);
@@ -307,6 +349,12 @@ app.get('/download-all/:sessionId', async (req, res) => {
         });
 
         if (!result.resources || result.resources.length === 0) return res.status(404).send('No files found.');
+
+        // Check for expiration before zipping
+        if (isExpired(result.resources[0].created_at)) {
+            result.resources.forEach(f => cloudinary.uploader.destroy(f.public_id));
+            return res.status(410).send('This link has expired and files have been deleted.');
+        }
 
         res.attachment(`${sessionId}.zip`);
         const archive = archiver('zip', { zlib: { level: 9 } });

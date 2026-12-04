@@ -136,18 +136,24 @@ app.get('/share/:id', async (req, res) => {
 });
 
 // ---------- Download Single File ----------
+// ---------- Download Single File ----------
 app.get('/download/:publicId', async (req, res) => {
-    // Decode the URL to handle the folder path correctly
-    const publicId = decodeURIComponent(req.params.publicId);
-    const originalName = publicId.split('---').pop();
-    
-    const downloadUrl = cloudinary.url(publicId, {
-        resource_type: 'auto',
-        flags: 'attachment',
-        attachment: originalName
-    });
-    
-    res.redirect(downloadUrl);
+    try {
+        const publicId = decodeURIComponent(req.params.publicId);
+        const originalName = publicId.split('---').pop();
+        
+        // Use Cloudinary's utility to generate a secure attachment link
+        const downloadUrl = cloudinary.utils.private_download_url(publicId, 'auto', {
+            attachment: true,
+            attachment_name: originalName
+        });
+        
+        // Redirect the browser to the Cloudinary download link
+        res.redirect(downloadUrl);
+    } catch (err) {
+        console.error("Download Error:", err);
+        res.status(500).send('Error generating download link.');
+    }
 });
 
 // ---------- Download All (ZIP) ----------

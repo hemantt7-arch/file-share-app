@@ -76,8 +76,10 @@ app.post('/upload-new', upload.array('files', 20), (req, res) => {
     if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files.' });
     
     // Get the exact sessionId that Cloudinary generated for us
+        // The filename is returned as: file-share-app/sessionID---uuid---filename
     const fullId = req.files[0].filename; 
-    const sessionId = fullId.split('---')[0];
+    // We split by the slash first to remove the folder name, then grab the sessionId
+    const sessionId = fullId.split('/').pop().split('---')[0]; 
     
     res.json({ shareUrl: `https://file-share-app-pz3k.onrender.com/share/${sessionId}` });
 }); 
